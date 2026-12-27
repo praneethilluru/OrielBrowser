@@ -1,8 +1,10 @@
 pub mod extras;
 pub mod motion;
 pub mod oriel_home;
+pub mod oriel_studio;
 pub mod personalize;
 pub mod power_up;
+pub mod wallpapers;
 
 use crate::primitives::tokens::typography::TextRole;
 use std::sync::{Arc, OnceLock};
@@ -494,7 +496,7 @@ fn stock_new_tab_page(
             if incognito {
                 div().into_any_element()
             } else {
-                personalize::PersonalizeCorner::new(c).into_any_element()
+                oriel_studio::OrielStudioCorner::new(c).into_any_element()
             },
         ))
         .into_any_element()

@@ -1,10 +1,10 @@
-use std::sync::Arc;
 use std::time::Instant;
 
 use ardia_state::commands::Command;
-use ardia_state::{Action, ProfileId, ProfilePatch, TabId};
+use ardia_state::model::TabLayout;
+use ardia_state::{Action, TabId};
 use ardia_theme::motion::Spring;
-use ardia_theme::oriel_presets::{ORIEL_SURFACE, OrielPreset};
+use ardia_theme::oriel_presets::ORIEL_SURFACE;
 use chrono::{Datelike, Local, Timelike, Weekday};
 use gpui::{
     AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, MouseButton, ParentElement,
@@ -13,6 +13,7 @@ use gpui::{
 };
 
 use crate::msg::{Emit, Msg};
+use crate::ntp::wallpapers;
 use crate::oriel_ui::oriel_logo_image;
 use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
@@ -177,19 +178,22 @@ impl HomeState {
 }
 
 pub fn home_backdrop(dark: bool) -> AnyElement {
+    if let Some(wallpaper) = wallpapers::selected_wallpaper() {
+        return wallpapers::render_wallpaper(wallpaper);
+    }
     let (top_tint, base_tint, orb_left, orb_right) = if dark {
         (
-            rgba(0x4f8cff20),
-            rgba(0x0b101936),
-            rgba(0x4f8cff14),
-            rgba(0x9b8cff14),
+            rgba(0x4f8cff22),
+            rgba(0x0b10193c),
+            rgba(0x4f8cff18),
+            rgba(0x9b8cff18),
         )
     } else {
         (
-            rgba(0x4f8cff18),
-            rgba(0xf4f7fc44),
-            rgba(0x22d3ee14),
-            rgba(0x9b8cff12),
+            rgba(0x4f8cff1a),
+            rgba(0xf4f7fc48),
+            rgba(0x22d3ee18),
+            rgba(0x9b8cff14),
         )
     };
     div()
@@ -258,22 +262,15 @@ impl RenderOnce for HomeHeader {
         let focus_label = focus_remaining_label(focus_started, motion_clock::now());
 
         let dark = self.dark;
+        let glass = wallpapers::current_choice().glass;
         let fg = if dark { rgb(0xf5f6f8) } else { rgb(0x0e1116) };
         let muted = if dark {
-            rgba(0xf5f6f8a8)
+            rgba(0xf5f6f8b8)
         } else {
-            rgba(0x0e111699)
+            rgba(0x0e1116a8)
         };
-        let pill_bg = if dark {
-            rgba(0xffffff10)
-        } else {
-            rgba(0xffffffb8)
-        };
-        let pill_border = if dark {
-            rgba(0xf5f6f81f)
-        } else {
-            rgba(0x0e111618)
-        };
+        let pill_bg = glass.card_bg(dark);
+        let pill_border = glass.card_border(dark);
         let (clock, date) = clock_and_date_label();
         let greeting = greeting_for_hour(Local::now().hour());
         let header_h = 148.0;
@@ -372,9 +369,9 @@ impl RenderOnce for HomeHeader {
                     .px(px(10.0))
                     .py(px(3.0))
                     .rounded(px(999.0))
-                    .bg(rgba(0x4f8cff24))
+                    .bg(rgba(0x4f8cff2c))
                     .border_1()
-                    .border_color(rgba(0x4f8cff80))
+                    .border_color(rgba(0x4f8cff99))
                     .child(div().size(px(6.0)).rounded(px(999.0)).bg(rgb(0x4f8cff)))
                     .child(
                         div()
@@ -403,15 +400,11 @@ impl RenderOnce for HomeHeader {
                     .gap(px(16.0))
                     .child(
                         div()
-                            .size(px(52.0))
-                            .rounded(px(15.0))
-                            .bg(if dark {
-                                rgba(0x4f8cff22)
-                            } else {
-                                rgba(0x4f8cff14)
-                            })
+                            .size(px(54.0))
+                            .rounded(px(16.0))
+                            .bg(pill_bg)
                             .border_1()
-                            .border_color(rgba(0x4f8cff44))
+                            .border_color(pill_border)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -444,11 +437,11 @@ impl RenderOnce for HomeHeader {
 #[derive(IntoElement)]
 struct HomeDock {
     tab_id: TabId,
-    profile_id: ProfileId,
     emit: Emit,
     bar: Rect,
     page_h: f32,
     dark: bool,
+    classic_layout: bool,
     fresh: bool,
 }
 
@@ -477,28 +470,17 @@ impl RenderOnce for HomeDock {
         let top = self.bar.y + self.bar.h + 22.0 + (1.0 - dock_p) * 16.0;
         let compact = self.page_h - (self.bar.y + self.bar.h) < 250.0;
         let dark = self.dark;
+        let glass = wallpapers::current_choice().glass;
         let fg = if dark { rgb(0xf5f6f8) } else { rgb(0x0e1116) };
         let muted = if dark {
-            rgba(0xf5f6f89e)
+            rgba(0xf5f6f8b8)
         } else {
-            rgba(0x0e111699)
+            rgba(0x0e1116a8)
         };
-        let card_bg = if dark {
-            rgba(0xffffff0c)
-        } else {
-            rgba(0xffffffd4)
-        };
-        let card_hover = if dark {
-            rgba(0xffffff1a)
-        } else {
-            rgba(0xffffffff)
-        };
-        let border = if dark {
-            rgba(0xf5f6f81a)
-        } else {
-            rgba(0x0e111616)
-        };
-        let hover_border = rgba(0x4f8cff99);
+        let card_bg = glass.card_bg(dark);
+        let card_hover = glass.card_hover(dark);
+        let border = glass.card_border(dark);
+        let hover_border = rgba(0x4f8cffaa);
 
         let tile_count = if compact { 6 } else { 8 };
         let tile_basis = (self.bar.w - 30.0) / 4.0;
@@ -568,13 +550,13 @@ impl RenderOnce for HomeDock {
             .py(px(6.0))
             .rounded(px(999.0))
             .bg(if focus_started.is_some() {
-                rgba(0x4f8cff24)
+                rgba(0x4f8cff2c).into()
             } else {
                 card_bg
             })
             .border_1()
             .border_color(if focus_started.is_some() {
-                hover_border
+                hover_border.into()
             } else {
                 border
             })
@@ -620,12 +602,16 @@ impl RenderOnce for HomeDock {
             .py(px(6.0))
             .rounded(px(999.0))
             .bg(if notes_open {
-                rgba(0x9b8cff24)
+                rgba(0x9b8cff2c).into()
             } else {
                 card_bg
             })
             .border_1()
-            .border_color(if notes_open { rgba(0x9b8cff99) } else { border })
+            .border_color(if notes_open {
+                rgba(0x9b8cffaa).into()
+            } else {
+                border
+            })
             .cursor_pointer()
             .hover(move |s| s.bg(card_hover).border_color(hover_border))
             .text_size(px(11.5))
@@ -666,6 +652,12 @@ impl RenderOnce for HomeDock {
                 .child(label)
         };
 
+        let layout_label = if self.classic_layout {
+            "Sidebar Tabs"
+        } else {
+            "Classic Tabs"
+        };
+
         let actions = div()
             .flex()
             .items_center()
@@ -674,6 +666,16 @@ impl RenderOnce for HomeDock {
             .gap(px(7.0))
             .child(focus_pill)
             .child(notes_pill)
+            .child(cmd_chip(
+                "oriel-ntp-layout",
+                layout_label,
+                Command::ToggleTabLayout.id(),
+            ))
+            .child(cmd_chip(
+                "oriel-ntp-extensions",
+                "Extensions",
+                Command::ManageExtensions.id(),
+            ))
             .child(cmd_chip(
                 "oriel-ntp-focus",
                 "Focus Mode",
@@ -742,7 +744,7 @@ impl RenderOnce for HomeDock {
                             .size(px(14.0))
                             .rounded(px(4.0))
                             .border_1()
-                            .border_color(if done { rgb(0x4f8cff) } else { border })
+                            .border_color(if done { rgb(0x4f8cff).into() } else { border })
                             .bg(if done {
                                 rgb(0x4f8cff)
                             } else {
@@ -774,53 +776,6 @@ impl RenderOnce for HomeDock {
                 .flex_col()
                 .gap(px(2.0))
                 .children(rows)
-        });
-
-        let presets = OrielPreset::ALL.into_iter().map(|preset| {
-            let emit = self.emit.clone();
-            let pid = self.profile_id.clone();
-            let accent = preset.accent();
-            let swatch = rgb(((accent.r * 255.0) as u32) << 16
-                | ((accent.g * 255.0) as u32) << 8
-                | (accent.b * 255.0) as u32);
-            div()
-                .id(SharedString::from(format!(
-                    "oriel-ntp-preset:{}",
-                    preset.id()
-                )))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .px(px(10.0))
-                .py(px(5.0))
-                .rounded(px(999.0))
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .cursor_pointer()
-                .hover(move |s| s.bg(card_hover).border_color(hover_border))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    emit.send(
-                        Msg::Store(Action::UpdateProfile {
-                            profile: pid.clone(),
-                            patch: ProfilePatch {
-                                theme: Some(Some(Arc::new(preset.theme()))),
-                                ..ProfilePatch::default()
-                            },
-                        }),
-                        window,
-                        cx,
-                    );
-                })
-                .child(div().size(px(10.0)).rounded(px(999.0)).bg(swatch))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(fg)
-                        .child(preset.label()),
-                )
         });
 
         div()
@@ -855,25 +810,9 @@ impl RenderOnce for HomeDock {
                     .when_some(intent_card, |this, card| this.child(card))
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .text_color(muted)
-                                    .child("INSTANT THEME · TRY @tabs · @history · @commands"),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .flex_wrap()
-                                    .gap(px(6.0))
-                                    .children(presets),
-                            ),
+                            .text_size(px(10.5))
+                            .text_color(muted)
+                            .child("TRY @tabs · @history · @commands · Customize for 50 wallpapers & Theme Engine"),
                     ),
             )
     }
@@ -886,10 +825,11 @@ pub fn home_header(c: &Chrome, tab_id: &TabId, bar: Rect, fresh: bool) -> AnyEle
         .filter(|n| !n.trim().is_empty())
         .unwrap_or_else(|| "Personal".to_owned());
     let (asleep, saved_mb) = sleeping_count(c);
+    let dark = wallpapers::selected_wallpaper().map_or(c.look.dark, |w| !w.dark_ink);
     HomeHeader {
         tab_id: tab_id.clone(),
         bar,
-        dark: c.look.dark,
+        dark,
         space_name,
         space_hsla: hsla(c.look.theme.hue()),
         asleep,
@@ -909,14 +849,16 @@ pub fn home_dock(
     if page_h - (bar.y + bar.h + 22.0) < 110.0 {
         return None;
     }
+    let dark = wallpapers::selected_wallpaper().map_or(c.look.dark, |w| !w.dark_ink);
+    let classic_layout = c.state.tab_layout(c.window.id.as_str()) == TabLayout::Top;
     Some(
         HomeDock {
             tab_id: tab_id.clone(),
-            profile_id: c.window.profile_id.clone(),
             emit: c.emit.clone(),
             bar,
             page_h,
-            dark: c.look.dark,
+            dark,
+            classic_layout,
             fresh,
         }
         .into_any_element(),

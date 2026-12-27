@@ -242,6 +242,7 @@ pub struct BrowserWindowView {
     keeps_key_appearance: Option<bool>,
     styled_decorations: gpui::Decorations,
     pub(crate) extension_paste: crate::window::extension_new_tab_keys::ExtensionPaste,
+    opened_at: Instant,
     _store: StoreLink,
     _host: HostLink,
     _subscriptions: Vec<Subscription>,
@@ -404,6 +405,9 @@ impl BrowserWindowView {
             crate::profiles::layer::PeopleLayer::new(Arc::clone(&host), window_id.clone())
         });
         let rename_focus = rename_input.focus_handle(cx);
+        let panel_input_focus = panel.input.focus_handle(cx);
+        let find_input_focus = find_input.focus_handle(cx);
+        let replace_input_focus = replace_input.focus_handle(cx);
         let sidebar_edge = crate::window::sidebar_peek::SidebarEdge::new(window, cx);
         let toast_focus = [cx.focus_handle(), cx.focus_handle()];
         let focus = cx.focus_handle();
@@ -413,6 +417,26 @@ impl BrowserWindowView {
                 cx.defer_in(window, |this, window, cx| {
                     this.return_focus_to_page(window, cx)
                 })
+            }),
+            cx.on_focus(&panel_input_focus, window, |this, window, cx| {
+                if crate::platform::current(cx) == crate::platform::Platform::Windows {
+                    this.host.take_keyboard_from_page(window.window_handle());
+                }
+            }),
+            cx.on_focus(&find_input_focus, window, |this, window, cx| {
+                if crate::platform::current(cx) == crate::platform::Platform::Windows {
+                    this.host.take_keyboard_from_page(window.window_handle());
+                }
+            }),
+            cx.on_focus(&replace_input_focus, window, |this, window, cx| {
+                if crate::platform::current(cx) == crate::platform::Platform::Windows {
+                    this.host.take_keyboard_from_page(window.window_handle());
+                }
+            }),
+            cx.on_focus(&rename_focus, window, |this, window, cx| {
+                if crate::platform::current(cx) == crate::platform::Platform::Windows {
+                    this.host.take_keyboard_from_page(window.window_handle());
+                }
             }),
             cx.subscribe_in(&panel.input, window, Self::on_panel_input),
             cx.subscribe_in(&panel.input, window, Self::on_index_ready),
@@ -646,6 +670,7 @@ impl BrowserWindowView {
             keeps_key_appearance: None,
             styled_decorations: window.window_decorations(),
             extension_paste,
+            opened_at: motion_clock::now(),
             synced: None,
             _store: store,
             _host: host_link,
@@ -2208,6 +2233,9 @@ impl BrowserWindowView {
             if !self.panel.is_hero() {
                 self.sync_hero(window, cx);
             }
+            if crate::platform::current(cx) == crate::platform::Platform::Windows {
+                self.host.take_keyboard_from_page(window.window_handle());
+            }
             self.panel.focus_hero(true, window, cx);
             cx.notify();
             return;
@@ -2298,6 +2326,9 @@ impl BrowserWindowView {
         self.panel.incognito = state
             .window(self.window_id.as_str())
             .is_some_and(|w| w.kind == ardia_state::windows::WindowKind::Incognito);
+        if crate::platform::current(cx) == crate::platform::Platform::Windows {
+            self.host.take_keyboard_from_page(window.window_handle());
+        }
         self.panel.prepare_variant(
             &state,
             variant,
@@ -6653,6 +6684,25 @@ impl BrowserWindowView {
                 )
             });
         let body = body.children(super::preview_hooks::pill_overlay(cx));
+        let opening_opacity = if cx.reduce_motion() {
+            1.0
+        } else {
+            let elapsed = motion_clock::since(self.opened_at).as_secs_f32();
+            let duration = 0.26_f32;
+            if elapsed < duration {
+                window.request_animation_frame();
+                let t = (elapsed / duration).clamp(0.0, 1.0);
+                let inv = 1.0 - t;
+                0.15 + 0.85 * (1.0 - inv * inv * inv)
+            } else {
+                1.0
+            }
+        };
+        let body = if opening_opacity < 1.0 {
+            body.opacity(opening_opacity)
+        } else {
+            body
+        };
         if crate::sidebar::hover_card::has_pending_leave(self.window_id.as_str()) {
             window.request_animation_frame();
         }

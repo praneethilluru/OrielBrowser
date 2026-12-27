@@ -160,11 +160,29 @@ impl LittleArdiaWindowView {
         let rename = cx.new(|cx| TextInput::new("", cx).labelled("Name"));
         let little_find = find::LittleFind::new(cx);
         let focus = cx.focus_handle();
+        let panel_input_focus = panel.input.focus_handle(cx);
+        let find_input_focus = little_find.input.focus_handle(cx);
+        let find_replace_focus = little_find.replace.focus_handle(cx);
         let subscriptions = vec![
             cx.on_focus(&focus, window, |_, window, cx| {
                 cx.defer_in(window, |this, window, cx| {
                     this.return_focus_to_page(window, cx)
                 })
+            }),
+            cx.on_focus(&panel_input_focus, window, |this, window, cx| {
+                if crate::platform::current(cx) == crate::platform::Platform::Windows {
+                    this.host.take_keyboard_from_page(window.window_handle());
+                }
+            }),
+            cx.on_focus(&find_input_focus, window, |this, window, cx| {
+                if crate::platform::current(cx) == crate::platform::Platform::Windows {
+                    this.host.take_keyboard_from_page(window.window_handle());
+                }
+            }),
+            cx.on_focus(&find_replace_focus, window, |this, window, cx| {
+                if crate::platform::current(cx) == crate::platform::Platform::Windows {
+                    this.host.take_keyboard_from_page(window.window_handle());
+                }
             }),
             cx.subscribe_in(&panel.input, window, Self::on_panel_input),
             cx.subscribe_in(&panel.input, window, Self::on_index_ready),
@@ -409,6 +427,9 @@ impl LittleArdiaWindowView {
         let style =
             crate::omnibox::view::field_style(&self.look, crate::omnibox::Variant::Dropdown);
         let state = Arc::clone(&self.state);
+        if crate::platform::current(cx) == crate::platform::Platform::Windows {
+            self.host.take_keyboard_from_page(window.window_handle());
+        }
         self.panel.warm_index(&state, &self.window_id, cx);
         self.panel.prepare_variant(
             &state,

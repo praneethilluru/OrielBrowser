@@ -1197,11 +1197,13 @@ pub fn corner_captions(
     );
     let m = corner_metrics();
     let inset = corner_inset_for(platform);
-    let left = first[0] - m.button / 2.0;
-    let top = if platform == Platform::Windows {
-        c.layout.card.y
+    let (left, top, group_w) = if platform == Platform::Windows {
+        let w = m.button * shown.len() as f32;
+        ((c.layout.width - w).max(0.0), 0.0, w)
     } else {
-        first[1] - m.height / 2.0
+        let left = first[0] - m.button / 2.0;
+        let top = first[1] - m.height / 2.0;
+        (left, top, corner[0] - inset - left)
     };
     let menu_look = MenuLook {
         icon: if shown.len() == 1 {
@@ -1216,7 +1218,7 @@ pub fn corner_captions(
         .absolute()
         .left(px(left))
         .top(px(top))
-        .w(px(corner[0] - inset - left))
+        .w(px(group_w))
         .h(px(m.height))
         .when(fade < 1.0, |group| group.opacity(fade))
         .children(shown.into_iter().enumerate().map(|(index, control)| {
