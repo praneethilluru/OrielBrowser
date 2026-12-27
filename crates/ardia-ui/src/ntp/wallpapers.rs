@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use gpui::{
-    AnyElement, Hsla, IntoElement, ParentElement, Styled, div, linear_color_stop, linear_gradient,
-    rgb, rgba,
+    AnyElement, Hsla, InteractiveElement, IntoElement, ParentElement, Styled, div,
+    linear_color_stop, linear_gradient, rgb, rgba,
 };
 use serde::{Deserialize, Serialize};
 

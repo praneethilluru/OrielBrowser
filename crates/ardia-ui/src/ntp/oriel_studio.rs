@@ -947,7 +947,7 @@ impl RenderOnce for OrielStudioCorner {
                                                     cx.notify();
                                                 });
                                             })
-                                            .child(icon(Icon::XMark, 12.0, fg.into())),
+                                            .child(icon(Icon::XMark, 12.0, fg)),
                                     ),
                             )
                             .child(
@@ -1002,7 +1002,7 @@ impl RenderOnce for OrielStudioCorner {
                             cx.notify();
                         });
                     })
-                    .child(icon(Icon::Palette, 13.0, fg.into()))
+                    .child(icon(Icon::Palette, 13.0, fg))
                     .child(
                         div()
                             .text_size(px(11.5))
