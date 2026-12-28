@@ -460,11 +460,11 @@ pub const CAPTION_METRICS: Metrics = Metrics {
 };
 
 pub const WINDOWS_METRICS: Metrics = Metrics {
-    button: 44.0,
-    height: 30.0,
-    pitch: 44.0,
+    button: 46.0,
+    height: 32.0,
+    pitch: 46.0,
     lead: 0.0,
-    glyph: 11.0,
+    glyph: 10.0,
     radius: 0.0,
 };
 
@@ -677,6 +677,10 @@ pub fn light_art(control: Control, dark: bool) -> LightArt {
 const CLOSE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.35\" stroke-linecap=\"round\"><path d=\"M2.5 2.5l5 5M7.5 2.5l-5 5\"/></svg>";
 const MINIMIZE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.35\" stroke-linecap=\"round\"><path d=\"M2 5h6\"/></svg>";
 const ZOOM_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.35\" stroke-linecap=\"round\"><path d=\"M2 5h6M5 2v6\"/></svg>";
+const WIN_MINIMIZE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1\"><path d=\"M0 5h10\"/></svg>";
+const WIN_MAXIMIZE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1\"><rect x=\"0.5\" y=\"0.5\" width=\"9\" height=\"9\"/></svg>";
+const WIN_RESTORE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1\"><path d=\"M2.5 2.5V0.5h7v7H7.5\"/><rect x=\"0.5\" y=\"2.5\" width=\"7\" height=\"7\"/></svg>";
+const WIN_CLOSE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1\"><path d=\"M0.5 0.5 9.5 9.5M9.5 0.5 0.5 9.5\"/></svg>";
 
 pub fn traffic_light(
     control: Control,
@@ -740,7 +744,29 @@ pub fn inked_caption_button(
     } else {
         (ink.hover, ink.pressed)
     };
-    let glyph = |color: Hsla| icon(control.glyph(), m.glyph, color);
+    let win_mark = if platform() == Platform::Windows {
+        match control {
+            Control::Minimize => Some(WIN_MINIMIZE_MARK),
+            Control::Maximize => Some(WIN_MAXIMIZE_MARK),
+            Control::Restore => Some(WIN_RESTORE_MARK),
+            Control::Close => Some(WIN_CLOSE_MARK),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let glyph = |color: Hsla| -> AnyElement {
+        if let Some(mark) = win_mark {
+            gpui::svg()
+                .data(mark.as_bytes())
+                .flex_none()
+                .size(px(m.glyph))
+                .text_color(color)
+                .into_any_element()
+        } else {
+            icon(control.glyph(), m.glyph, color).into_any_element()
+        }
+    };
     let pressed_with = std::rc::Rc::clone(&close_with);
     let button = IconButton::toolbar_surface_on(
         placed_sized(selector, center, m.button, m.height),

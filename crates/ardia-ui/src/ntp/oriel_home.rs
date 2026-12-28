@@ -22,7 +22,6 @@ use crate::window::chrome::Chrome;
 use crate::window::layout::Rect;
 
 pub const ENTRANCE_LENGTH: f64 = 0.72;
-pub const FOCUS_SECONDS: u64 = 25 * 60;
 
 pub struct QuickSite {
     pub id: &'static str,
@@ -130,14 +129,6 @@ pub fn clock_and_date_label() -> (String, String) {
     )
 }
 
-pub fn focus_remaining_label(started_at: Option<Instant>, now: Instant) -> String {
-    let remaining = match started_at {
-        Some(start) => FOCUS_SECONDS.saturating_sub(now.saturating_duration_since(start).as_secs()),
-        None => FOCUS_SECONDS,
-    };
-    format!("{:02}:{:02}", remaining / 60, remaining % 60)
-}
-
 pub fn spring_progress(elapsed: f64, delay: f64) -> f32 {
     if elapsed <= delay {
         0.0
@@ -161,7 +152,6 @@ fn sleeping_count(c: &Chrome) -> (usize, u64) {
 
 struct HomeState {
     opened_at: Instant,
-    focus_started: Option<Instant>,
     notes_open: bool,
     checks: [bool; 3],
 }
@@ -170,7 +160,6 @@ impl HomeState {
     fn new() -> Self {
         Self {
             opened_at: motion_clock::now(),
-            focus_started: None,
             notes_open: false,
             checks: [false; 3],
         }
@@ -181,20 +170,10 @@ pub fn home_backdrop(dark: bool) -> AnyElement {
     if let Some(wallpaper) = wallpapers::selected_wallpaper() {
         return wallpapers::render_wallpaper(wallpaper);
     }
-    let (top_tint, base_tint, orb_left, orb_right) = if dark {
-        (
-            rgba(0x4f8cff22),
-            rgba(0x0b10193c),
-            rgba(0x4f8cff18),
-            rgba(0x9b8cff18),
-        )
+    let (top_tint, base_tint, sheen) = if dark {
+        (rgba(0x4f8cff1a), rgba(0x0b101938), rgba(0x9b8cff0d))
     } else {
-        (
-            rgba(0x4f8cff1a),
-            rgba(0xf4f7fc48),
-            rgba(0x22d3ee18),
-            rgba(0x9b8cff14),
-        )
+        (rgba(0x4f8cff14), rgba(0xf4f7fc4a), rgba(0x9b8cff0b))
     };
     div()
         .id("oriel-ntp-backdrop")
@@ -204,28 +183,13 @@ pub fn home_backdrop(dark: bool) -> AnyElement {
         .bg(linear_gradient(
             180.0,
             linear_color_stop(top_tint, 0.0),
-            linear_color_stop(base_tint, 0.72),
+            linear_color_stop(base_tint, 0.78),
         ))
-        .child(
-            div()
-                .absolute()
-                .top(px(-150.0))
-                .left(px(-90.0))
-                .w(px(520.0))
-                .h(px(340.0))
-                .rounded(px(999.0))
-                .bg(orb_left),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px(-120.0))
-                .right(px(-80.0))
-                .w(px(480.0))
-                .h(px(320.0))
-                .rounded(px(999.0))
-                .bg(orb_right),
-        )
+        .child(div().absolute().inset_0().bg(linear_gradient(
+            135.0,
+            linear_color_stop(sheen, 0.0),
+            linear_color_stop(rgba(0x00000000), 0.55),
+        )))
         .into_any_element()
 }
 
@@ -258,8 +222,6 @@ impl RenderOnce for HomeHeader {
         }
         let p = spring_progress(elapsed, 0.0);
         let lift = (1.0 - p) * 14.0;
-        let focus_started = state.read(cx).focus_started;
-        let focus_label = focus_remaining_label(focus_started, motion_clock::now());
 
         let dark = self.dark;
         let glass = wallpapers::current_choice().glass;
@@ -273,7 +235,7 @@ impl RenderOnce for HomeHeader {
         let pill_border = glass.card_border(dark);
         let (clock, date) = clock_and_date_label();
         let greeting = greeting_for_hour(Local::now().hour());
-        let header_h = 148.0;
+        let header_h = 142.0;
         let top = (self.bar.y - header_h - 18.0 + lift).max(16.0);
 
         let mut pills = div()
@@ -360,28 +322,6 @@ impl RenderOnce for HomeHeader {
             );
         }
 
-        if focus_started.is_some() {
-            pills = pills.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .px(px(10.0))
-                    .py(px(3.0))
-                    .rounded(px(999.0))
-                    .bg(rgba(0x4f8cff2c))
-                    .border_1()
-                    .border_color(rgba(0x4f8cff99))
-                    .child(div().size(px(6.0)).rounded(px(999.0)).bg(rgb(0x4f8cff)))
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(fg)
-                            .child(format!("Focus {focus_label}")),
-                    ),
-            );
-        }
-
         div()
             .id("oriel-ntp-header")
             .absolute()
@@ -397,18 +337,12 @@ impl RenderOnce for HomeHeader {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(16.0))
+                    .gap(px(14.0))
                     .child(
-                        div()
-                            .size(px(54.0))
-                            .rounded(px(16.0))
-                            .bg(pill_bg)
-                            .border_1()
-                            .border_color(pill_border)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(img(oriel_logo_image()).size(px(34.0))),
+                        img(oriel_logo_image())
+                            .flex_none()
+                            .size(px(50.0))
+                            .rounded(px(12.0)),
                     )
                     .child(
                         div()
@@ -462,10 +396,9 @@ impl RenderOnce for HomeDock {
         }
         let dock_p = spring_progress(elapsed, 0.06);
         let tools_p = spring_progress(elapsed, 0.12);
-        let focus_started = state.read(cx).focus_started;
         let notes_open = state.read(cx).notes_open;
         let checks = state.read(cx).checks;
-        let focus_label = focus_remaining_label(focus_started, motion_clock::now());
+        let done_count = checks.iter().filter(|&&done| done).count();
 
         let top = self.bar.y + self.bar.h + 22.0 + (1.0 - dock_p) * 16.0;
         let compact = self.page_h - (self.bar.y + self.bar.h) < 250.0;
@@ -543,19 +476,19 @@ impl RenderOnce for HomeDock {
                 })
         });
 
-        let focus_state = state.clone();
-        let focus_pill = div()
-            .id("oriel-ntp-timer")
-            .px(px(12.0))
+        let notes_state = state.clone();
+        let notes_pill = div()
+            .id("oriel-ntp-notes-toggle")
+            .px(px(13.0))
             .py(px(6.0))
             .rounded(px(999.0))
-            .bg(if focus_started.is_some() {
-                rgba(0x4f8cff2c).into()
+            .bg(if notes_open {
+                rgba(0x4f8cff28).into()
             } else {
                 card_bg
             })
             .border_1()
-            .border_color(if focus_started.is_some() {
+            .border_color(if notes_open {
                 hover_border.into()
             } else {
                 border
@@ -566,55 +499,11 @@ impl RenderOnce for HomeDock {
             .items_center()
             .gap(px(6.0))
             .text_size(px(11.5))
-            .text_color(if focus_started.is_some() { fg } else { muted })
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                focus_state.update(cx, |s, cx| {
-                    s.focus_started = if s.focus_started.is_some() {
-                        None
-                    } else {
-                        Some(motion_clock::now())
-                    };
-                    cx.notify();
-                });
-            })
-            .child(
-                div()
-                    .size(px(6.0))
-                    .rounded(px(999.0))
-                    .bg(if focus_started.is_some() {
-                        rgb(0x4f8cff)
-                    } else {
-                        rgb(0x64748b)
-                    }),
-            )
-            .child(if focus_started.is_some() {
-                format!("Stop Focus ({focus_label})")
+            .font_weight(if notes_open {
+                FontWeight::MEDIUM
             } else {
-                "Start 25m Focus".to_owned()
-            });
-
-        let notes_state = state.clone();
-        let notes_pill = div()
-            .id("oriel-ntp-notes-toggle")
-            .px(px(12.0))
-            .py(px(6.0))
-            .rounded(px(999.0))
-            .bg(if notes_open {
-                rgba(0x9b8cff2c).into()
-            } else {
-                card_bg
+                FontWeight::NORMAL
             })
-            .border_1()
-            .border_color(if notes_open {
-                rgba(0x9b8cffaa).into()
-            } else {
-                border
-            })
-            .cursor_pointer()
-            .hover(move |s| s.bg(card_hover).border_color(hover_border))
-            .text_size(px(11.5))
             .text_color(if notes_open { fg } else { muted })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, _, cx| {
@@ -624,17 +513,29 @@ impl RenderOnce for HomeDock {
                     cx.notify();
                 });
             })
+            .child(
+                div()
+                    .size(px(6.0))
+                    .rounded(px(999.0))
+                    .bg(if done_count == 3 {
+                        rgb(0x22c55e)
+                    } else if notes_open {
+                        rgb(0x4f8cff)
+                    } else {
+                        rgb(0x9b8cff)
+                    }),
+            )
             .child(if notes_open {
-                "Hide Quick Intent"
+                format!("Quick Intent ({done_count}/3)")
             } else {
-                "Quick Intent"
+                "Quick Intent".to_owned()
             });
 
         let cmd_chip = |id: &'static str, label: &'static str, cmd: &'static str| {
             let emit = self.emit.clone();
             div()
                 .id(id)
-                .px(px(12.0))
+                .px(px(13.0))
                 .py(px(6.0))
                 .rounded(px(999.0))
                 .bg(card_bg)
@@ -658,13 +559,12 @@ impl RenderOnce for HomeDock {
             "Classic Tabs"
         };
 
-        let actions = div()
+        let primary_row = div()
             .flex()
             .items_center()
             .justify_center()
             .flex_wrap()
-            .gap(px(7.0))
-            .child(focus_pill)
+            .gap(px(8.0))
             .child(notes_pill)
             .child(cmd_chip(
                 "oriel-ntp-layout",
@@ -685,7 +585,14 @@ impl RenderOnce for HomeDock {
                 "oriel-ntp-incognito",
                 "Incognito",
                 Command::NewIncognitoWindow.id(),
-            ))
+            ));
+
+        let utility_row = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_wrap()
+            .gap(px(8.0))
             .child(cmd_chip(
                 "oriel-ntp-history",
                 "History",
@@ -727,8 +634,8 @@ impl RenderOnce for HomeDock {
                     .items_center()
                     .gap(px(10.0))
                     .px(px(10.0))
-                    .py(px(6.0))
-                    .rounded(px(8.0))
+                    .py(px(7.0))
+                    .rounded(px(9.0))
                     .cursor_pointer()
                     .hover(move |s| s.bg(card_hover))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -741,8 +648,8 @@ impl RenderOnce for HomeDock {
                     })
                     .child(
                         div()
-                            .size(px(14.0))
-                            .rounded(px(4.0))
+                            .size(px(15.0))
+                            .rounded(px(5.0))
                             .border_1()
                             .border_color(if done { rgb(0x4f8cff).into() } else { border })
                             .bg(if done {
@@ -767,14 +674,36 @@ impl RenderOnce for HomeDock {
             div()
                 .id("oriel-intent-card")
                 .w_full()
-                .p(px(10.0))
+                .max_w(px(460.0))
+                .p(px(12.0))
                 .rounded(px(14.0))
                 .bg(card_bg)
                 .border_1()
                 .border_color(border)
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(px(10.0))
+                        .pb(px(4.0))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(fg)
+                                .child("Today's Intent"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(muted)
+                                .child(format!("{done_count} / 3 complete")),
+                        ),
+                )
                 .children(rows)
         });
 
@@ -787,7 +716,7 @@ impl RenderOnce for HomeDock {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(14.0))
+            .gap(px(16.0))
             .child(
                 div()
                     .opacity(dock_p)
@@ -805,11 +734,20 @@ impl RenderOnce for HomeDock {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(12.0))
-                    .child(actions)
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(primary_row)
+                            .child(utility_row),
+                    )
                     .when_some(intent_card, |this, card| this.child(card))
                     .child(
                         div()
+                            .pt(px(2.0))
                             .text_size(px(10.5))
                             .text_color(muted)
                             .child("TRY @tabs · @history · @commands · Customize for 50 wallpapers & Theme Engine"),
@@ -882,16 +820,6 @@ mod tests {
         for site in &QUICK_SITES {
             assert!(site.url.starts_with("https://"), "{}", site.label);
         }
-    }
-
-    #[test]
-    fn focus_timer_formats_idle_and_elapsed() {
-        let start = Instant::now();
-        assert_eq!(focus_remaining_label(None, start), "25:00");
-        assert_eq!(
-            focus_remaining_label(Some(start), start + std::time::Duration::from_secs(65)),
-            "23:55"
-        );
     }
 
     #[test]

@@ -17,8 +17,8 @@ pub fn oriel_logo_image() -> Arc<Image> {
     static LOGO: OnceLock<Arc<Image>> = OnceLock::new();
     Arc::clone(LOGO.get_or_init(|| {
         Arc::new(Image::from_bytes(
-            ImageFormat::Svg,
-            include_bytes!("../../../assets/branding/oriel-logo.svg").to_vec(),
+            ImageFormat::Png,
+            include_bytes!("../../../assets/branding/generated/png/oriel-1024.png").to_vec(),
         ))
     }))
 }

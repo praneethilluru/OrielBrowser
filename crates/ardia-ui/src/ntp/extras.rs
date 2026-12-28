@@ -33,7 +33,6 @@ use crate::primitives::tokens::space;
 use crate::window::chrome::Chrome;
 use crate::window::layout::Rect;
 use crate::window::overlay_layers::MODAL_PRIORITY;
-use crate::winter_icon::themed_app_icon_svg;
 
 pub const SLOT_PAD: f32 = ardia_theme::tokens::space::M;
 pub const CHECK_IN_WIDTH: f32 = 282.0;
@@ -306,9 +305,10 @@ fn check_in(
         start_leaving(&click_ui, leaving, window, cx);
     })
     .child(
-        img(themed_app_icon_svg(layer.accent, layer.dark))
+        img(crate::oriel_ui::oriel_logo_image())
             .flex_none()
-            .size(px(CHECK_IN_ICON)),
+            .size(px(CHECK_IN_ICON))
+            .rounded(px(9.0)),
     )
     .child(
         div()
@@ -648,7 +648,7 @@ fn postcard_tip_face(p: &Palette) -> gpui::Div {
         .items_center()
 }
 
-fn postage_stamp(accent: RgbaColor) -> AnyElement {
+fn postage_stamp(_accent: RgbaColor) -> AnyElement {
     let frame = hsla(postcard::STAMP_FRAME);
     let ring = hsla(postcard::STAMP_RING);
     let label = hsla(postcard::STAMP_LABEL);
@@ -664,7 +664,11 @@ fn postage_stamp(accent: RgbaColor) -> AnyElement {
                 .border_color(frame)
                 .rounded(px(postcard::DETAIL_RADIUS))
                 .bg(hsla(RgbaColor::WHITE))
-                .child(img(themed_app_icon_svg(accent, false)).size(px(54.))),
+                .child(
+                    img(crate::oriel_ui::oriel_logo_image())
+                        .size(px(54.))
+                        .rounded(px(12.0)),
+                ),
         )
         .child(
             div()

@@ -405,7 +405,17 @@ impl OnboardingWindowView {
                         Icon::Globe,
                         "Default browser",
                     ))
-                    .child(chip(dock, Icon::Window, "In your Dock"))
+                    .child(chip(
+                        dock,
+                        Icon::Window,
+                        if crate::window::caption_buttons::platform()
+                            == ardia_state::shortcuts::Platform::Windows
+                        {
+                            "In your Taskbar"
+                        } else {
+                            "In your Dock"
+                        },
+                    ))
                     .child(chip(login, Icon::Plug, "Opens at login")),
             )
             .into_any_element()
