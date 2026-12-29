@@ -153,6 +153,7 @@ fn sleeping_count(c: &Chrome) -> (usize, u64) {
 struct HomeState {
     opened_at: Instant,
     notes_open: bool,
+    intent_toggled_at: Option<Instant>,
     checks: [bool; 3],
 }
 
@@ -161,6 +162,7 @@ impl HomeState {
         Self {
             opened_at: motion_clock::now(),
             notes_open: false,
+            intent_toggled_at: None,
             checks: [false; 3],
         }
     }
@@ -397,6 +399,23 @@ impl RenderOnce for HomeDock {
         let dock_p = spring_progress(elapsed, 0.06);
         let tools_p = spring_progress(elapsed, 0.12);
         let notes_open = state.read(cx).notes_open;
+        let intent_toggled_at = state.read(cx).intent_toggled_at;
+        let intent_p = if !notes_open || cx.reduce_motion() {
+            1.0
+        } else if let Some(started) = intent_toggled_at {
+            let ie = motion_clock::since(started).as_secs_f32();
+            let dur = 0.24_f32;
+            if ie < dur {
+                window.request_animation_frame();
+                let t = (ie / dur).clamp(0.0, 1.0);
+                let inv = 1.0 - t;
+                1.0 - inv * inv * inv
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        };
         let checks = state.read(cx).checks;
         let done_count = checks.iter().filter(|&&done| done).count();
 
@@ -510,6 +529,7 @@ impl RenderOnce for HomeDock {
                 cx.stop_propagation();
                 notes_state.update(cx, |s, cx| {
                     s.notes_open = !s.notes_open;
+                    s.intent_toggled_at = Some(motion_clock::now());
                     cx.notify();
                 });
             })
@@ -673,6 +693,8 @@ impl RenderOnce for HomeDock {
             });
             div()
                 .id("oriel-intent-card")
+                .opacity(intent_p)
+                .mt(px((1.0 - intent_p) * 8.0))
                 .w_full()
                 .max_w(px(460.0))
                 .p(px(12.0))

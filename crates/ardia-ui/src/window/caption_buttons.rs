@@ -464,7 +464,7 @@ pub const WINDOWS_METRICS: Metrics = Metrics {
     height: 32.0,
     pitch: 46.0,
     lead: 0.0,
-    glyph: 10.0,
+    glyph: 11.0,
     radius: 0.0,
 };
 
@@ -677,10 +677,10 @@ pub fn light_art(control: Control, dark: bool) -> LightArt {
 const CLOSE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.35\" stroke-linecap=\"round\"><path d=\"M2.5 2.5l5 5M7.5 2.5l-5 5\"/></svg>";
 const MINIMIZE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.35\" stroke-linecap=\"round\"><path d=\"M2 5h6\"/></svg>";
 const ZOOM_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.35\" stroke-linecap=\"round\"><path d=\"M2 5h6M5 2v6\"/></svg>";
-const WIN_MINIMIZE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1\"><path d=\"M0 5h10\"/></svg>";
-const WIN_MAXIMIZE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1\"><rect x=\"0.5\" y=\"0.5\" width=\"9\" height=\"9\"/></svg>";
-const WIN_RESTORE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1\"><path d=\"M2.5 2.5V0.5h7v7H7.5\"/><rect x=\"0.5\" y=\"2.5\" width=\"7\" height=\"7\"/></svg>";
-const WIN_CLOSE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"#000\" stroke-width=\"1\"><path d=\"M0.5 0.5 9.5 9.5M9.5 0.5 0.5 9.5\"/></svg>";
+const WIN_MINIMIZE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.05\" stroke-linecap=\"round\"><path d=\"M1.5 6h9\"/></svg>";
+const WIN_MAXIMIZE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.05\"><rect x=\"1.75\" y=\"1.75\" width=\"8.5\" height=\"8.5\" rx=\"1\"/></svg>";
+const WIN_RESTORE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.05\"><path d=\"M3.75 3.5V2.25a.75.75 0 0 1 .75-.75h5.25a.75.75 0 0 1 .75.75V7.5a.75.75 0 0 1-.75.75H8.5\"/><rect x=\"1.5\" y=\"3.75\" width=\"6.75\" height=\"6.75\" rx=\"1\"/></svg>";
+const WIN_CLOSE_MARK: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"#000\" stroke-width=\"1.05\" stroke-linecap=\"round\"><path d=\"M2 2 10 10M10 2 2 10\"/></svg>";
 
 pub fn traffic_light(
     control: Control,

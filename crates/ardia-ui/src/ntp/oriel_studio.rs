@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use ardia_state::commands::Command;
 use ardia_state::model::{SidebarSide, TabLayout};
@@ -21,11 +22,23 @@ use crate::ntp::wallpapers::{
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
+use crate::sidebar::motion_clock;
 use crate::window::chrome::Chrome;
 
 pub const STUDIO_WIDTH: f32 = 548.0;
 pub const STUDIO_PRIORITY: usize = 3;
 pub const INSET: f32 = 20.0;
+const OPEN_DURATION: f32 = 0.28;
+const TAB_DURATION: f32 = 0.20;
+
+fn ease_out_cubic(elapsed: f32, duration: f32) -> f32 {
+    if elapsed >= duration {
+        return 1.0;
+    }
+    let t = (elapsed / duration).clamp(0.0, 1.0);
+    let inv = 1.0 - t;
+    1.0 - inv * inv * inv
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum StudioTab {
@@ -51,14 +64,19 @@ struct StudioState {
     open: bool,
     tab: StudioTab,
     category: Option<WallpaperCategory>,
+    opened_at: Instant,
+    tab_switched_at: Instant,
 }
 
 impl Default for StudioState {
     fn default() -> Self {
+        let now = motion_clock::now();
         Self {
             open: false,
             tab: StudioTab::Wallpapers,
             category: None,
+            opened_at: now,
+            tab_switched_at: now,
         }
     }
 }
@@ -790,6 +808,21 @@ impl RenderOnce for OrielStudioCorner {
         let open = state.read(cx).open;
         let tab = state.read(cx).tab;
         let category = state.read(cx).category;
+        let opened_at = state.read(cx).opened_at;
+        let tab_switched_at = state.read(cx).tab_switched_at;
+        let (open_p, tab_p) = if !open || cx.reduce_motion() {
+            (1.0, 1.0)
+        } else {
+            let oe = motion_clock::since(opened_at).as_secs_f32();
+            let te = motion_clock::since(tab_switched_at).as_secs_f32();
+            if oe < OPEN_DURATION || te < TAB_DURATION {
+                window.request_animation_frame();
+            }
+            (
+                ease_out_cubic(oe, OPEN_DURATION),
+                ease_out_cubic(te, TAB_DURATION),
+            )
+        };
         let dark = self.dark;
         let fg = if dark { rgb(0xf5f6f8) } else { rgb(0x0e1116) };
         let muted = if dark {
@@ -857,7 +890,10 @@ impl RenderOnce for OrielStudioCorner {
                     .on_click(move |_, _, cx| {
                         cx.stop_propagation();
                         st.update(cx, |s, cx| {
-                            s.tab = t;
+                            if s.tab != t {
+                                s.tab = t;
+                                s.tab_switched_at = motion_clock::now();
+                            }
                             cx.notify();
                         });
                     })
@@ -892,7 +928,8 @@ impl RenderOnce for OrielStudioCorner {
                             .id("oriel-studio-sheet")
                             .absolute()
                             .right(px(INSET))
-                            .bottom(px(INSET + 44.0))
+                            .bottom(px(INSET + 28.0 + 16.0 * open_p))
+                            .opacity(open_p)
                             .w(px(STUDIO_WIDTH))
                             .p(px(18.0))
                             .rounded(px(20.0))
@@ -966,7 +1003,7 @@ impl RenderOnce for OrielStudioCorner {
                                     .border_color(border)
                                     .children(tab_pills),
                             )
-                            .child(body),
+                            .child(div().opacity(tab_p).mt(px((1.0 - tab_p) * 8.0)).child(body)),
                     ),
             )
             .with_priority(STUDIO_PRIORITY)
@@ -999,6 +1036,11 @@ impl RenderOnce for OrielStudioCorner {
                         cx.stop_propagation();
                         toggle_state.update(cx, |s, cx| {
                             s.open = !s.open;
+                            if s.open {
+                                let now = motion_clock::now();
+                                s.opened_at = now;
+                                s.tab_switched_at = now;
+                            }
                             cx.notify();
                         });
                     })

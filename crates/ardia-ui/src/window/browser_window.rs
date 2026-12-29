@@ -4303,6 +4303,9 @@ impl BrowserWindowView {
     }
 
     fn inset(&self, window: &Window, menu_bar_shown: bool) -> f32 {
+        if crate::window::caption_buttons::platform() == ardia_state::shortcuts::Platform::Windows {
+            return 0.0;
+        }
         let full_screen = self.window_full_screen(window);
         self.state.page_frame_inset_under_menu_bar(
             self.window_id.as_str(),
@@ -6688,12 +6691,12 @@ impl BrowserWindowView {
             1.0
         } else {
             let elapsed = motion_clock::since(self.opened_at).as_secs_f32();
-            let duration = 0.26_f32;
+            let duration = 0.32_f32;
             if elapsed < duration {
                 window.request_animation_frame();
                 let t = (elapsed / duration).clamp(0.0, 1.0);
                 let inv = 1.0 - t;
-                0.15 + 0.85 * (1.0 - inv * inv * inv)
+                0.08 + 0.92 * (1.0 - inv * inv * inv)
             } else {
                 1.0
             }

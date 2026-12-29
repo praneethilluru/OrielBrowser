@@ -7,7 +7,7 @@ pub mod power_up;
 pub mod wallpapers;
 
 use crate::primitives::tokens::typography::TextRole;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use crate::omnibox::CommandPanel;
 use crate::primitives::a11y::Accessible;
@@ -48,13 +48,7 @@ pub const HEADING_BLURB_WIDTH: f32 = 460.0;
 pub const INCOGNITO_BLURB: &str = "Pages you visit here aren't saved to your history. Cookies and site data are deleted when you close all Incognito windows.";
 
 pub fn mark_image() -> Arc<Image> {
-    static MARK: OnceLock<Arc<Image>> = OnceLock::new();
-    Arc::clone(MARK.get_or_init(|| {
-        Arc::new(Image::from_bytes(
-            ImageFormat::Svg,
-            include_bytes!("../../assets/ardia-mark.svg").to_vec(),
-        ))
-    }))
+    crate::oriel_ui::oriel_logo_image()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
