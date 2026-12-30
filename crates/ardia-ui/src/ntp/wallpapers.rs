@@ -790,10 +790,40 @@ impl GlassIntensity {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FluidityMode {
+    Eco,
+    #[default]
+    Balanced,
+    Fluid120Hz,
+}
+
+impl FluidityMode {
+    pub const ALL: [Self; 3] = [Self::Eco, Self::Balanced, Self::Fluid120Hz];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Eco => "Eco",
+            Self::Balanced => "Balanced",
+            Self::Fluid120Hz => "Fluid 120Hz",
+        }
+    }
+
+    pub fn entrance_seconds(self) -> f64 {
+        match self {
+            Self::Eco => 0.0,
+            Self::Balanced => 0.62,
+            Self::Fluid120Hz => 0.85,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WallpaperChoice {
     pub wallpaper_id: Option<String>,
     pub glass: GlassIntensity,
+    #[serde(default)]
+    pub fluidity: FluidityMode,
 }
 
 fn choice_path() -> Option<PathBuf> {
@@ -856,6 +886,17 @@ pub fn set_glass_intensity(glass: GlassIntensity) {
             return;
         };
         guard.glass = glass;
+        guard.clone()
+    };
+    persist(&next);
+}
+
+pub fn set_fluidity_mode(fluidity: FluidityMode) {
+    let next = {
+        let Ok(mut guard) = cache().lock() else {
+            return;
+        };
+        guard.fluidity = fluidity;
         guard.clone()
     };
     persist(&next);
@@ -1173,6 +1214,7 @@ mod tests {
         let choice = WallpaperChoice {
             wallpaper_id: Some("ag-obsidian-prism".to_owned()),
             glass: GlassIntensity::Clear,
+            fluidity: FluidityMode::Fluid120Hz,
         };
         let raw = serde_json::to_string(&choice).expect("serialize");
         let parsed: WallpaperChoice = serde_json::from_str(&raw).expect("deserialize");

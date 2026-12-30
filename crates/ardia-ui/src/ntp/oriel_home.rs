@@ -1,19 +1,21 @@
-use std::time::Instant;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ardia_state::commands::Command;
 use ardia_state::model::TabLayout;
-use ardia_state::{Action, TabId};
+use ardia_state::{Action, ProfileId, TabId};
 use ardia_theme::motion::Spring;
 use ardia_theme::oriel_presets::ORIEL_SURFACE;
 use chrono::{Datelike, Local, Timelike, Weekday};
 use gpui::{
-    AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, MouseButton, ParentElement,
-    RenderOnce, SharedString, Styled, Window, div, img, linear_color_stop, linear_gradient,
-    prelude::*, rgb, rgba,
+    AnyElement, App, ClipboardItem, ElementId, FontWeight, Hsla, IntoElement, MouseButton,
+    ParentElement, RenderOnce, SharedString, Styled, Window, div, img, linear_color_stop,
+    linear_gradient, prelude::*, rgb, rgba,
 };
 
 use crate::msg::{Emit, Msg};
-use crate::ntp::wallpapers;
+use crate::ntp::wallpapers::{self, FluidityMode};
 use crate::oriel_ui::oriel_logo_image;
 use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
@@ -22,6 +24,51 @@ use crate::window::chrome::Chrome;
 use crate::window::layout::Rect;
 
 pub const ENTRANCE_LENGTH: f64 = 0.72;
+
+static UUID_COUNTER: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+
+fn xorshift64(state: &mut u64) -> u64 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    x
+}
+
+pub fn generate_uuid_v4() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let seq = UUID_COUNTER.fetch_add(0xBF58_476D_1CE4_E5B9, Ordering::Relaxed);
+    let mut seed = nanos ^ seq.rotate_left(17) ^ 0xA076_1D64_78BD_642F;
+    let hi = xorshift64(&mut seed);
+    let lo = xorshift64(&mut seed);
+    let mut b = [0u8; 16];
+    b[..8].copy_from_slice(&hi.to_le_bytes());
+    b[8..].copy_from_slice(&lo.to_le_bytes());
+    b[6] = (b[6] & 0x0F) | 0x40;
+    b[8] = (b[8] & 0x3F) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    )
+}
 
 pub struct QuickSite {
     pub id: &'static str,
@@ -139,6 +186,15 @@ pub fn spring_progress(elapsed: f64, delay: f64) -> f32 {
     }
 }
 
+fn ease_out_cubic(elapsed: f32, duration: f32) -> f32 {
+    if elapsed >= duration {
+        return 1.0;
+    }
+    let t = (elapsed / duration).clamp(0.0, 1.0);
+    let inv = 1.0 - t;
+    1.0 - inv * inv * inv
+}
+
 fn sleeping_count(c: &Chrome) -> (usize, u64) {
     let mut sleeping = 0usize;
     for tab in c.state.tabs.values() {
@@ -153,8 +209,11 @@ fn sleeping_count(c: &Chrome) -> (usize, u64) {
 struct HomeState {
     opened_at: Instant,
     notes_open: bool,
-    intent_toggled_at: Option<Instant>,
+    tools_open: bool,
+    drawer_toggled_at: Option<Instant>,
     checks: [bool; 3],
+    last_trim: Option<usize>,
+    last_uuid: Option<String>,
 }
 
 impl HomeState {
@@ -162,8 +221,11 @@ impl HomeState {
         Self {
             opened_at: motion_clock::now(),
             notes_open: false,
-            intent_toggled_at: None,
+            tools_open: false,
+            drawer_toggled_at: None,
             checks: [false; 3],
+            last_trim: None,
+            last_uuid: None,
         }
     }
 }
@@ -214,19 +276,27 @@ impl RenderOnce for HomeHeader {
             self.tab_id.as_str()
         )));
         let state = window.use_keyed_state(key, cx, |_, _| HomeState::new());
-        let elapsed = if cx.reduce_motion() || !self.fresh {
+        let choice = wallpapers::current_choice();
+        let entry_len = choice.fluidity.entrance_seconds();
+        let elapsed = if cx.reduce_motion() || !self.fresh || choice.fluidity == FluidityMode::Eco {
             ENTRANCE_LENGTH
         } else {
-            motion_clock::since(state.read(cx).opened_at).as_secs_f64()
+            let raw = motion_clock::since(state.read(cx).opened_at).as_secs_f64();
+            if raw < entry_len {
+                window.request_animation_frame();
+            }
+            if entry_len > 0.0 {
+                (raw / entry_len) * ENTRANCE_LENGTH
+            } else {
+                ENTRANCE_LENGTH
+            }
         };
-        if elapsed < ENTRANCE_LENGTH {
-            window.request_animation_frame();
-        }
         let p = spring_progress(elapsed, 0.0);
         let lift = (1.0 - p) * 14.0;
+        let last_trim = state.read(cx).last_trim;
 
         let dark = self.dark;
-        let glass = wallpapers::current_choice().glass;
+        let glass = choice.glass;
         let fg = if dark { rgb(0xf5f6f8) } else { rgb(0x0e1116) };
         let muted = if dark {
             rgba(0xf5f6f8b8)
@@ -324,6 +394,32 @@ impl RenderOnce for HomeHeader {
             );
         }
 
+        if let Some(freed) = last_trim {
+            pills = pills.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .px(px(10.0))
+                    .py(px(3.0))
+                    .rounded(px(999.0))
+                    .bg(rgba(0x22c55e24))
+                    .border_1()
+                    .border_color(rgba(0x22c55e80))
+                    .child(div().size(px(6.0)).rounded(px(999.0)).bg(rgb(0x22c55e)))
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(fg)
+                            .child(if freed > 0 {
+                                format!("RAM boosted · {freed} caches freed")
+                            } else {
+                                "Memory already lean".to_owned()
+                            }),
+                    ),
+            );
+        }
+
         div()
             .id("oriel-ntp-header")
             .absolute()
@@ -373,6 +469,8 @@ impl RenderOnce for HomeHeader {
 #[derive(IntoElement)]
 struct HomeDock {
     tab_id: TabId,
+    active_tabs: HashSet<TabId>,
+    active_profiles: HashSet<ProfileId>,
     emit: Emit,
     bar: Rect,
     page_h: f32,
@@ -388,41 +486,54 @@ impl RenderOnce for HomeDock {
             self.tab_id.as_str()
         )));
         let state = window.use_keyed_state(key, cx, |_, _| HomeState::new());
-        let elapsed = if cx.reduce_motion() || !self.fresh {
+        let choice = wallpapers::current_choice();
+        let entry_len = choice.fluidity.entrance_seconds();
+        let elapsed = if cx.reduce_motion() || !self.fresh || choice.fluidity == FluidityMode::Eco {
             ENTRANCE_LENGTH
         } else {
-            motion_clock::since(state.read(cx).opened_at).as_secs_f64()
+            let raw = motion_clock::since(state.read(cx).opened_at).as_secs_f64();
+            if raw < entry_len {
+                window.request_animation_frame();
+            }
+            if entry_len > 0.0 {
+                (raw / entry_len) * ENTRANCE_LENGTH
+            } else {
+                ENTRANCE_LENGTH
+            }
         };
-        if elapsed < ENTRANCE_LENGTH {
-            window.request_animation_frame();
-        }
         let dock_p = spring_progress(elapsed, 0.06);
         let tools_p = spring_progress(elapsed, 0.12);
         let notes_open = state.read(cx).notes_open;
-        let intent_toggled_at = state.read(cx).intent_toggled_at;
-        let intent_p = if !notes_open || cx.reduce_motion() {
+        let tools_open = state.read(cx).tools_open;
+        let drawer_toggled_at = state.read(cx).drawer_toggled_at;
+        let drawer_p = if (!notes_open && !tools_open)
+            || cx.reduce_motion()
+            || choice.fluidity == FluidityMode::Eco
+        {
             1.0
-        } else if let Some(started) = intent_toggled_at {
+        } else if let Some(started) = drawer_toggled_at {
+            let dur = if choice.fluidity == FluidityMode::Fluid120Hz {
+                0.28_f32
+            } else {
+                0.22_f32
+            };
             let ie = motion_clock::since(started).as_secs_f32();
-            let dur = 0.24_f32;
             if ie < dur {
                 window.request_animation_frame();
-                let t = (ie / dur).clamp(0.0, 1.0);
-                let inv = 1.0 - t;
-                1.0 - inv * inv * inv
-            } else {
-                1.0
             }
+            ease_out_cubic(ie, dur)
         } else {
             1.0
         };
         let checks = state.read(cx).checks;
         let done_count = checks.iter().filter(|&&done| done).count();
+        let last_uuid = state.read(cx).last_uuid.clone();
+        let last_trim = state.read(cx).last_trim;
 
         let top = self.bar.y + self.bar.h + 22.0 + (1.0 - dock_p) * 16.0;
         let compact = self.page_h - (self.bar.y + self.bar.h) < 250.0;
         let dark = self.dark;
-        let glass = wallpapers::current_choice().glass;
+        let glass = choice.glass;
         let fg = if dark { rgb(0xf5f6f8) } else { rgb(0x0e1116) };
         let muted = if dark {
             rgba(0xf5f6f8b8)
@@ -529,7 +640,10 @@ impl RenderOnce for HomeDock {
                 cx.stop_propagation();
                 notes_state.update(cx, |s, cx| {
                     s.notes_open = !s.notes_open;
-                    s.intent_toggled_at = Some(motion_clock::now());
+                    if s.notes_open {
+                        s.tools_open = false;
+                    }
+                    s.drawer_toggled_at = Some(motion_clock::now());
                     cx.notify();
                 });
             })
@@ -550,6 +664,50 @@ impl RenderOnce for HomeDock {
             } else {
                 "Quick Intent".to_owned()
             });
+
+        let tools_state = state.clone();
+        let tools_pill = div()
+            .id("oriel-ntp-tools-toggle")
+            .px(px(13.0))
+            .py(px(6.0))
+            .rounded(px(999.0))
+            .bg(if tools_open {
+                rgba(0x22c55e24).into()
+            } else {
+                card_bg
+            })
+            .border_1()
+            .border_color(if tools_open {
+                rgba(0x22c55e99).into()
+            } else {
+                border
+            })
+            .cursor_pointer()
+            .hover(move |s| s.bg(card_hover).border_color(hover_border))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .text_size(px(11.5))
+            .font_weight(if tools_open {
+                FontWeight::MEDIUM
+            } else {
+                FontWeight::NORMAL
+            })
+            .text_color(if tools_open { fg } else { muted })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                tools_state.update(cx, |s, cx| {
+                    s.tools_open = !s.tools_open;
+                    if s.tools_open {
+                        s.notes_open = false;
+                    }
+                    s.drawer_toggled_at = Some(motion_clock::now());
+                    cx.notify();
+                });
+            })
+            .child(div().size(px(6.0)).rounded(px(999.0)).bg(rgb(0x22c55e)))
+            .child("Quick Tools");
 
         let cmd_chip = |id: &'static str, label: &'static str, cmd: &'static str| {
             let emit = self.emit.clone();
@@ -586,6 +744,7 @@ impl RenderOnce for HomeDock {
             .flex_wrap()
             .gap(px(8.0))
             .child(notes_pill)
+            .child(tools_pill)
             .child(cmd_chip(
                 "oriel-ntp-layout",
                 layout_label,
@@ -595,11 +754,6 @@ impl RenderOnce for HomeDock {
                 "oriel-ntp-extensions",
                 "Extensions",
                 Command::ManageExtensions.id(),
-            ))
-            .child(cmd_chip(
-                "oriel-ntp-focus",
-                "Focus Mode",
-                Command::ToggleSidebar.id(),
             ))
             .child(cmd_chip(
                 "oriel-ntp-incognito",
@@ -614,6 +768,11 @@ impl RenderOnce for HomeDock {
             .flex_wrap()
             .gap(px(8.0))
             .child(cmd_chip(
+                "oriel-ntp-focus",
+                "Focus Mode",
+                Command::ToggleSidebar.id(),
+            ))
+            .child(cmd_chip(
                 "oriel-ntp-history",
                 "History",
                 Command::ShowHistory.id(),
@@ -627,11 +786,6 @@ impl RenderOnce for HomeDock {
                 "oriel-ntp-import",
                 "Import",
                 Command::ImportBrowserData.id(),
-            ))
-            .child(cmd_chip(
-                "oriel-ntp-setup",
-                "Setup Guide",
-                Command::ShowOnboarding.id(),
             ))
             .child(cmd_chip(
                 "oriel-ntp-settings",
@@ -693,8 +847,8 @@ impl RenderOnce for HomeDock {
             });
             div()
                 .id("oriel-intent-card")
-                .opacity(intent_p)
-                .mt(px((1.0 - intent_p) * 8.0))
+                .opacity(drawer_p)
+                .mt(px((1.0 - drawer_p) * 8.0))
                 .w_full()
                 .max_w(px(460.0))
                 .p(px(12.0))
@@ -727,6 +881,174 @@ impl RenderOnce for HomeDock {
                         ),
                 )
                 .children(rows)
+        });
+
+        let tools_card = tools_open.then(|| {
+            let boost_state = state.clone();
+            let active_tabs = self.active_tabs.clone();
+            let active_profiles = self.active_profiles.clone();
+            let uuid_state = state.clone();
+            let setup_emit = self.emit.clone();
+
+            let cheat_pills = [
+                "@tabs",
+                "@history",
+                "@commands",
+                "#4f8cff",
+                "b64:hi",
+                "10km to mi",
+            ]
+            .into_iter()
+            .map(|hint| {
+                div()
+                    .px(px(8.0))
+                    .py(px(3.0))
+                    .rounded(px(6.0))
+                    .bg(if dark {
+                        rgba(0xffffff12)
+                    } else {
+                        rgba(0x0e11160c)
+                    })
+                    .text_size(px(10.5))
+                    .text_color(muted)
+                    .child(hint)
+            });
+
+            div()
+                .id("oriel-tools-card")
+                .opacity(drawer_p)
+                .mt(px((1.0 - drawer_p) * 8.0))
+                .w_full()
+                .max_w(px(480.0))
+                .p(px(12.0))
+                .rounded(px(14.0))
+                .bg(card_bg)
+                .border_1()
+                .border_color(border)
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(fg)
+                                .child("Instant Zero-Bloat Tools"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(muted)
+                                .child(format!("{} mode", choice.fluidity.label())),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .id("oriel-tool-boost-ram")
+                                .px(px(12.0))
+                                .py(px(7.0))
+                                .rounded(px(9.0))
+                                .bg(rgba(0x22c55e1f))
+                                .border_1()
+                                .border_color(rgba(0x22c55e80))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(rgba(0x22c55e33)))
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(fg)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    let freed = crate::trim_memory_caches(
+                                        true,
+                                        &active_tabs,
+                                        &active_profiles,
+                                    );
+                                    boost_state.update(cx, |s, cx| {
+                                        s.last_trim = Some(freed);
+                                        cx.notify();
+                                    });
+                                    window.refresh();
+                                })
+                                .child(match last_trim {
+                                    Some(n) if n > 0 => format!("Boost RAM ({n} freed)"),
+                                    Some(_) => "RAM Already Lean".to_owned(),
+                                    None => "Boost RAM".to_owned(),
+                                }),
+                        )
+                        .child(
+                            div()
+                                .id("oriel-tool-uuid")
+                                .px(px(12.0))
+                                .py(px(7.0))
+                                .rounded(px(9.0))
+                                .bg(rgba(0x4f8cff1f))
+                                .border_1()
+                                .border_color(rgba(0x4f8cff80))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(rgba(0x4f8cff33)))
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(fg)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    let id = generate_uuid_v4();
+                                    cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
+                                    uuid_state.update(cx, |s, cx| {
+                                        s.last_uuid = Some(id);
+                                        cx.notify();
+                                    });
+                                })
+                                .child(if last_uuid.is_some() {
+                                    "UUID Copied ✓"
+                                } else {
+                                    "Copy UUID v4"
+                                }),
+                        )
+                        .child(
+                            div()
+                                .id("oriel-tool-setup")
+                                .px(px(12.0))
+                                .py(px(7.0))
+                                .rounded(px(9.0))
+                                .bg(card_bg)
+                                .border_1()
+                                .border_color(border)
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(card_hover).border_color(hover_border))
+                                .text_size(px(11.5))
+                                .text_color(muted)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    setup_emit.send(
+                                        Msg::command(Command::ShowOnboarding.id()),
+                                        window,
+                                        cx,
+                                    );
+                                })
+                                .child("Setup Guide"),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .flex_wrap()
+                        .gap(px(6.0))
+                        .children(cheat_pills),
+                )
         });
 
         div()
@@ -767,12 +1089,13 @@ impl RenderOnce for HomeDock {
                             .child(utility_row),
                     )
                     .when_some(intent_card, |this, card| this.child(card))
+                    .when_some(tools_card, |this, card| this.child(card))
                     .child(
                         div()
                             .pt(px(2.0))
                             .text_size(px(10.5))
                             .text_color(muted)
-                            .child("TRY @tabs · @history · @commands · Customize for 50 wallpapers & Theme Engine"),
+                            .child("TRY @tabs · @history · @commands · Customize for 50 wallpapers, Theme Engine & Fluid 120Hz"),
                     ),
             )
     }
@@ -811,9 +1134,25 @@ pub fn home_dock(
     }
     let dark = wallpapers::selected_wallpaper().map_or(c.look.dark, |w| !w.dark_ink);
     let classic_layout = c.state.tab_layout(c.window.id.as_str()) == TabLayout::Top;
+    let active_tabs: HashSet<TabId> = c
+        .state
+        .windows
+        .values()
+        .flat_map(|w| w.active_tab_ids.values().cloned())
+        .chain(std::iter::once(tab_id.clone()))
+        .collect();
+    let active_profiles: HashSet<ProfileId> = c
+        .state
+        .windows
+        .values()
+        .map(|w| w.profile_id.clone())
+        .chain(std::iter::once(c.window.profile_id.clone()))
+        .collect();
     Some(
         HomeDock {
             tab_id: tab_id.clone(),
+            active_tabs,
+            active_profiles,
             emit: c.emit.clone(),
             bar,
             page_h,
@@ -850,5 +1189,15 @@ mod tests {
         assert_eq!(spring_progress(ENTRANCE_LENGTH, 0.05), 1.0);
         let mid = spring_progress(0.25, 0.05);
         assert!(mid > 0.0 && mid <= 1.0);
+    }
+
+    #[test]
+    fn uuid_v4_has_expected_shape_and_uniqueness() {
+        let a = generate_uuid_v4();
+        let b = generate_uuid_v4();
+        assert_eq!(a.len(), 36);
+        assert_eq!(b.len(), 36);
+        assert_ne!(a, b);
+        assert_eq!(a.as_bytes()[14], b'4');
     }
 }

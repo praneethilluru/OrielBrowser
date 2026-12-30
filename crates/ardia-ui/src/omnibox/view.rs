@@ -712,6 +712,9 @@ pub fn hero_bar(c: &Chrome, bar: Rect, covered: bool) -> AnyElement {
         .top(px(bar.y))
         .w(px(bar.w))
         .cursor_text()
+        .when(!covered, |this| {
+            this.hover(|s| s.border_color(gpui::rgba(0x4f8cff99)))
+        })
         .on_click(c.emit.click(Msg::OpenCommandPanel {
             new_tab: false,
             text: None,

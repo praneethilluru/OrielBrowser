@@ -16,8 +16,8 @@ use gpui::{
 
 use crate::msg::{Emit, Msg};
 use crate::ntp::wallpapers::{
-    GlassIntensity, WallpaperCategory, current_choice, render_thumbnail, set_glass_intensity,
-    set_wallpaper, wallpapers_in,
+    FluidityMode, GlassIntensity, WallpaperCategory, current_choice, render_thumbnail,
+    set_fluidity_mode, set_glass_intensity, set_wallpaper, wallpapers_in,
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::theme_bridge::hsla;
@@ -529,7 +529,7 @@ fn render_themes_tab(corner: &OrielStudioCorner) -> AnyElement {
         .into_any_element()
 }
 
-fn render_layout_tab(corner: &OrielStudioCorner) -> AnyElement {
+fn render_layout_tab(corner: &OrielStudioCorner, state: &gpui::Entity<StudioState>) -> AnyElement {
     let dark = corner.dark;
     let fg = if dark { rgb(0xf5f6f8) } else { rgb(0x0e1116) };
     let muted = if dark {
@@ -703,6 +703,34 @@ fn render_layout_tab(corner: &OrielStudioCorner) -> AnyElement {
             .child(div().text_size(px(10.0)).text_color(muted).child(sub))
     };
 
+    let current_fluidity = current_choice().fluidity;
+    let fluidity_pills = FluidityMode::ALL.into_iter().map(|mode| {
+        let selected = current_fluidity == mode;
+        let st = state.clone();
+        div()
+            .id(SharedString::from(format!(
+                "oriel-fluidity:{}",
+                mode.label()
+            )))
+            .px(px(11.0))
+            .py(px(5.0))
+            .rounded(px(999.0))
+            .cursor_pointer()
+            .text_size(px(11.0))
+            .bg(if selected { rgba(0x4f8cff2e) } else { card_bg })
+            .border_1()
+            .border_color(if selected { rgb(0x4f8cff) } else { border })
+            .text_color(if selected { fg } else { muted })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                set_fluidity_mode(mode);
+                st.update(cx, |_, cx| cx.notify());
+                window.refresh();
+            })
+            .child(mode.label())
+    });
+
     div()
         .flex()
         .flex_col()
@@ -745,6 +773,36 @@ fn render_layout_tab(corner: &OrielStudioCorner) -> AnyElement {
                         .child(side_btn("oriel-side-left", "Left", SidebarSide::Left))
                         .child(side_btn("oriel-side-right", "Right", SidebarSide::Right)),
                 ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px(px(2.0))
+                .pt(px(8.0))
+                .border_t_1()
+                .border_color(border)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.0))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(fg)
+                                .child("Fluidity & Efficiency"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.0))
+                                .text_color(muted)
+                                .child("Syncs motion to display refresh (0% idle CPU)"),
+                        ),
+                )
+                .child(div().flex().gap(px(6.0)).children(fluidity_pills)),
         )
         .child(
             div()
@@ -810,18 +868,26 @@ impl RenderOnce for OrielStudioCorner {
         let category = state.read(cx).category;
         let opened_at = state.read(cx).opened_at;
         let tab_switched_at = state.read(cx).tab_switched_at;
-        let (open_p, tab_p) = if !open || cx.reduce_motion() {
+        let fluidity = current_choice().fluidity;
+        let (open_p, tab_p) = if !open || cx.reduce_motion() || fluidity == FluidityMode::Eco {
             (1.0, 1.0)
         } else {
+            let open_dur = if fluidity == FluidityMode::Fluid120Hz {
+                0.32
+            } else {
+                OPEN_DURATION
+            };
+            let tab_dur = if fluidity == FluidityMode::Fluid120Hz {
+                0.24
+            } else {
+                TAB_DURATION
+            };
             let oe = motion_clock::since(opened_at).as_secs_f32();
             let te = motion_clock::since(tab_switched_at).as_secs_f32();
-            if oe < OPEN_DURATION || te < TAB_DURATION {
+            if oe < open_dur || te < tab_dur {
                 window.request_animation_frame();
             }
-            (
-                ease_out_cubic(oe, OPEN_DURATION),
-                ease_out_cubic(te, TAB_DURATION),
-            )
+            (ease_out_cubic(oe, open_dur), ease_out_cubic(te, tab_dur))
         };
         let dark = self.dark;
         let fg = if dark { rgb(0xf5f6f8) } else { rgb(0x0e1116) };
@@ -903,7 +969,7 @@ impl RenderOnce for OrielStudioCorner {
             let body = match tab {
                 StudioTab::Wallpapers => render_wallpapers_tab(&state, category, dark),
                 StudioTab::Themes => render_themes_tab(&self),
-                StudioTab::Layout => render_layout_tab(&self),
+                StudioTab::Layout => render_layout_tab(&self, &state),
             };
 
             deferred(

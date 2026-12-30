@@ -72,8 +72,35 @@ pub const CURRENT: Spec = Spec {
 pub const MORPH: Spec = Spec {
     open: Drive::timed(ardia_theme::motion::COMMAND_BAR_OPEN_MS),
     close: Drive::timed(ardia_theme::motion::FAST_MS),
+    shrunk: 0.97,
+    fades: true,
     from_field: true,
-    resize: Drive::timed(ardia_theme::motion::FAST_MS),
+    resize: Drive::timed(ardia_theme::motion::COMMAND_BAR_OPEN_MS),
+    rows_in_ms: ardia_theme::motion::FAST_MS,
+    rows_out_ms: ardia_theme::motion::FAST_MS,
+    ..CURRENT
+};
+
+pub const FLOAT_MORPH: Spec = Spec {
+    open: Drive::timed(ardia_theme::motion::COMMAND_BAR_OPEN_MS),
+    close: Drive::timed(ardia_theme::motion::FAST_MS),
+    shrunk: 0.97,
+    fades: true,
+    from_field: false,
+    resize: Drive::timed(ardia_theme::motion::COMMAND_BAR_OPEN_MS),
+    rows_in_ms: ardia_theme::motion::FAST_MS,
+    rows_out_ms: ardia_theme::motion::FAST_MS,
+    ..CURRENT
+};
+
+pub const HERO_MORPH: Spec = Spec {
+    open: Drive::timed(ardia_theme::motion::COMMAND_BAR_OPEN_MS),
+    close: Drive::timed(ardia_theme::motion::FAST_MS),
+    shrunk: 0.985,
+    fades: true,
+    from_field: false,
+    resize: Drive::timed(ardia_theme::motion::COMMAND_BAR_OPEN_MS),
+    rows_in_ms: ardia_theme::motion::FAST_MS,
     rows_out_ms: ardia_theme::motion::FAST_MS,
     ..CURRENT
 };
@@ -93,19 +120,12 @@ pub fn surface_of(variant: Variant) -> Surface {
 
 pub fn spec_of(variant: Variant) -> Spec {
     if variant == Variant::Floating {
-        return CURRENT;
+        return FLOAT_MORPH;
     }
-    let spec = spec_for(surface_of(variant));
     if variant.hero() {
-        Spec {
-            resize: spec.resize,
-            rows_in_ms: spec.rows_in_ms,
-            rows_out_ms: spec.rows_out_ms,
-            ..CURRENT
-        }
-    } else {
-        spec
+        return HERO_MORPH;
     }
+    spec_for(surface_of(variant))
 }
 
 crate::window::forget::window_state! {
@@ -651,8 +671,8 @@ mod tests {
     }
 
     #[test]
-    fn the_floating_command_bar_opens_at_full_size() {
-        assert_eq!(spec_of(Variant::Floating), CURRENT);
+    fn the_floating_command_bar_opens_smoothly() {
+        assert_eq!(spec_of(Variant::Floating), FLOAT_MORPH);
     }
 
     #[test]
