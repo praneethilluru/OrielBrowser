@@ -1729,6 +1729,15 @@ fn stock_pane_bar(
         .bottom_0()
         .w(px(width));
     let mut overflow = PaneOverflow::default();
+    let show_home = !folded
+        && !pane.in_split
+        && pane.tab.is_some()
+        && plan.field_width >= row.button_pitch() + 180.0;
+    let home_center = centers[3] + row.button_pitch();
+    if show_home {
+        plan.field_left += row.button_pitch();
+        plan.field_width = (plan.field_width - row.button_pitch()).max(0.0);
+    }
     if let Some(shown) = tab.filter(|_| show_field && !is_new_tab_page(tab)) {
         let (field, field_overflow) = address(
             &bar,
@@ -1829,7 +1838,32 @@ fn stock_pane_bar(
         if let (Some(shown), Some(left)) = (tab, plan.navigation_left) {
             controls = controls.child(pane::navigation_button(&bar, shown, left, overflow));
         }
-        controls.children(reload)
+        let home = pane.tab.filter(|_| show_home).map(|shown| {
+            let on_home = is_new_tab_page(Some(shown));
+            let home_tab = shown.id.clone();
+            div()
+                .debug_selector(|| "toolbar-home".into())
+                .absolute()
+                .left(px(home_center - row.button / 2.0))
+                .top(px(row.center - row.button / 2.0))
+                .child(
+                    IconButton::new("toolbar-home", Icon::House, c.p)
+                        .square(row.button, row.button_radius)
+                        .glyph(toolbar::GLYPH)
+                        .color(if on_home {
+                            bar.ink.secondary
+                        } else {
+                            bar.ink.icon
+                        })
+                        .fills(bar.ink.hover, bar.ink.pressed)
+                        .tooltip("Home".into(), c.p)
+                        .on_click(c.emit.click(Msg::Store(ardia_state::Action::Navigate {
+                            tab: home_tab,
+                            input: ardia_state::tabs::NEW_TAB_ADDRESS.to_owned(),
+                        }))),
+                )
+        });
+        controls.children(reload).children(home)
     };
     controls = trailing::leading(c, tab, &plan, controls, navigation);
     if show_field && (tab.is_none() || is_new_tab_page(tab)) && edge.incognito > 0.0 {

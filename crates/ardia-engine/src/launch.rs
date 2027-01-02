@@ -121,6 +121,14 @@ impl LaunchOptions {
             disk_cache_size_switch(),
         ];
         platform::append_features(&mut args);
+        let has_lang = self
+            .extra_switches
+            .iter()
+            .chain(self.passthrough.iter())
+            .any(|arg| arg.starts_with("--lang="));
+        if !has_lang {
+            args.push("--lang=en-US".into());
+        }
         if self.native_share_picker {
             args.push(format!("--enable-features={NATIVE_SHARE_PICKER}"));
         }

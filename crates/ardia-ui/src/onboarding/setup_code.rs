@@ -1,7 +1,8 @@
 use serde_json::{Map, Value, json};
 
 pub const SETUP_CODE_VERSION: u32 = 1;
-pub const SETUP_CODE_PREFIX: &str = "ardia1-";
+pub const SETUP_CODE_PREFIX: &str = "oriel1-";
+const LEGACY_PREFIX_STEM: &str = "ardia";
 pub const SETUP_CODE_MAX_LENGTH: usize = 160;
 pub const SETUP_CODE_MAX_INPUT: usize = SETUP_CODE_MAX_LENGTH * 8;
 const MAX_ENUM_DIGITS: usize = 2;
@@ -10,7 +11,7 @@ const CHECK_DIGITS: usize = 2;
 const CHECK_SPACE: u32 = 36 * 36;
 
 pub const ERROR_EMPTY: &str = "Paste a setup code first.";
-pub const ERROR_SHAPE: &str = "That doesn't look like a setup code. It starts with ardia1-";
+pub const ERROR_SHAPE: &str = "That doesn't look like a setup code. It starts with oriel1-";
 pub const ERROR_NEWER: &str = "That code is from a newer Oriel. Update Oriel, then paste it again.";
 pub const ERROR_DAMAGED: &str =
     "That code looks cut off or mistyped. Copy it again from oriel.browser.";
@@ -180,7 +181,11 @@ pub fn decode(input: &str) -> Result<SetupChoices, &'static str> {
     if code.len() > SETUP_CODE_MAX_LENGTH {
         return Err(ERROR_SHAPE);
     }
-    let Some(after) = code.strip_prefix("ardia") else {
+    let (stem, after) = if let Some(after) = code.strip_prefix("oriel") {
+        ("oriel", after)
+    } else if let Some(after) = code.strip_prefix(LEGACY_PREFIX_STEM) {
+        (LEGACY_PREFIX_STEM, after)
+    } else {
         return Err(ERROR_SHAPE);
     };
     let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
@@ -190,7 +195,8 @@ pub fn decode(input: &str) -> Result<SetupChoices, &'static str> {
     if digits.parse::<u32>().unwrap_or(0) > SETUP_CODE_VERSION {
         return Err(ERROR_NEWER);
     }
-    let Some(rest) = code.strip_prefix(SETUP_CODE_PREFIX) else {
+    let expected = format!("{stem}{SETUP_CODE_VERSION}-");
+    let Some(rest) = code.strip_prefix(&expected) else {
         return Err(ERROR_SHAPE);
     };
     let Some(dash) = rest.rfind('-') else {
@@ -332,9 +338,10 @@ mod tests {
             pins: Some(vec!["gmail".into(), "github".into()]),
         };
         let code = encode(&choices);
-        assert_eq!(code, "ardia1-p0t1i2e2x1f33-qr");
+        assert_eq!(code, "oriel1-p0t1i2e2x1f33-qr");
         assert_eq!(decode(&code), Ok(choices.clone()));
-        assert_eq!(decode(&code.to_uppercase()), Ok(choices));
+        assert_eq!(decode(&code.to_uppercase()), Ok(choices.clone()));
+        assert_eq!(decode("ardia1-p0t1i2e2x1f33-qr"), Ok(choices));
         assert_eq!(checksum(""), "fp");
     }
 
@@ -342,9 +349,9 @@ mod tests {
     fn bad_codes_get_the_old_messages() {
         assert_eq!(decode("  "), Err(ERROR_EMPTY));
         assert_eq!(decode("hello"), Err(ERROR_SHAPE));
-        assert_eq!(decode("ardia2-t1-00"), Err(ERROR_NEWER));
-        assert_eq!(decode("ardia1-t1-zz"), Err(ERROR_DAMAGED));
-        let empty = format!("ardia1--{}", checksum(""));
+        assert_eq!(decode("oriel2-t1-00"), Err(ERROR_NEWER));
+        assert_eq!(decode("oriel1-t1-zz"), Err(ERROR_DAMAGED));
+        let empty = format!("oriel1--{}", checksum(""));
         assert_eq!(decode(&empty), Err(ERROR_NOTHING));
     }
 

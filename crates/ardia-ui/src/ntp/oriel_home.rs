@@ -214,6 +214,7 @@ struct HomeState {
     checks: [bool; 3],
     last_trim: Option<usize>,
     last_uuid: Option<String>,
+    clean_status: Option<String>,
 }
 
 impl HomeState {
@@ -226,6 +227,7 @@ impl HomeState {
             checks: [false; 3],
             last_trim: None,
             last_uuid: None,
+            clean_status: None,
         }
     }
 }
@@ -529,6 +531,7 @@ impl RenderOnce for HomeDock {
         let done_count = checks.iter().filter(|&&done| done).count();
         let last_uuid = state.read(cx).last_uuid.clone();
         let last_trim = state.read(cx).last_trim;
+        let clean_status = state.read(cx).clean_status.clone();
 
         let top = self.bar.y + self.bar.h + 22.0 + (1.0 - dock_p) * 16.0;
         let compact = self.page_h - (self.bar.y + self.bar.h) < 250.0;
@@ -547,64 +550,72 @@ impl RenderOnce for HomeDock {
 
         let tile_count = if compact { 6 } else { 8 };
         let tile_basis = (self.bar.w - 30.0) / 4.0;
-        let tiles = QUICK_SITES.iter().take(tile_count).map(|site| {
-            let emit = self.emit.clone();
-            let tab = self.tab_id.clone();
-            let url = site.url.to_owned();
-            div()
-                .id(site.id)
-                .w(px(if compact {
-                    (self.bar.w - 50.0) / 6.0
-                } else {
-                    tile_basis
-                }))
-                .py(px(11.0))
-                .px(px(10.0))
-                .rounded(px(14.0))
-                .bg(card_bg)
-                .border_1()
-                .border_color(border)
-                .cursor_pointer()
-                .hover(move |s| s.bg(card_hover).border_color(hover_border))
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    emit.send(
-                        Msg::Store(Action::Navigate {
-                            tab: tab.clone(),
-                            input: url.clone(),
-                        }),
-                        window,
-                        cx,
-                    );
-                })
-                .child(
-                    div()
-                        .size(px(32.0))
-                        .rounded(px(9.0))
-                        .bg(rgb(site.accent))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(14.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(0xffffff))
-                        .child(site.glyph),
-                )
-                .when(!compact, |this| {
-                    this.child(
+        let tiles = QUICK_SITES
+            .iter()
+            .take(tile_count)
+            .enumerate()
+            .map(|(idx, site)| {
+                let emit = self.emit.clone();
+                let tab = self.tab_id.clone();
+                let url = site.url.to_owned();
+                let tile_p = spring_progress(elapsed, 0.04 + (idx as f64) * 0.028);
+                let tile_lift = (1.0 - tile_p) * 14.0;
+                div()
+                    .id(site.id)
+                    .opacity(tile_p)
+                    .mt(px(tile_lift))
+                    .w(px(if compact {
+                        (self.bar.w - 50.0) / 6.0
+                    } else {
+                        tile_basis
+                    }))
+                    .py(px(11.0))
+                    .px(px(10.0))
+                    .rounded(px(14.0))
+                    .bg(card_bg)
+                    .border_1()
+                    .border_color(border)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(card_hover).border_color(hover_border))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        emit.send(
+                            Msg::Store(Action::Navigate {
+                                tab: tab.clone(),
+                                input: url.clone(),
+                            }),
+                            window,
+                            cx,
+                        );
+                    })
+                    .child(
                         div()
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(fg)
-                            .child(site.label),
+                            .size(px(32.0))
+                            .rounded(px(9.0))
+                            .bg(rgb(site.accent))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(0xffffff))
+                            .child(site.glyph),
                     )
-                })
-        });
+                    .when(!compact, |this| {
+                        this.child(
+                            div()
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(fg)
+                                .child(site.label),
+                        )
+                    })
+            });
 
         let notes_state = state.clone();
         let notes_pill = div()
@@ -888,30 +899,48 @@ impl RenderOnce for HomeDock {
             let active_tabs = self.active_tabs.clone();
             let active_profiles = self.active_profiles.clone();
             let uuid_state = state.clone();
+            let clean_state = state.clone();
             let setup_emit = self.emit.clone();
 
             let cheat_pills = [
-                "@tabs",
-                "@history",
-                "@commands",
-                "#4f8cff",
-                "b64:hi",
-                "10km to mi",
+                ("@tabs", "@tabs "),
+                ("@history", "@history "),
+                ("@commands", "@commands "),
+                ("#4f8cff", "#4f8cff"),
+                ("b64:hi", "b64:hi"),
+                ("10km to mi", "10km to mi"),
             ]
             .into_iter()
-            .map(|hint| {
+            .map(|(label, query)| {
+                let emit = self.emit.clone();
+                let prefill = query.to_owned();
                 div()
+                    .id(SharedString::from(format!("oriel-cheat:{label}")))
                     .px(px(8.0))
                     .py(px(3.0))
                     .rounded(px(6.0))
+                    .cursor_pointer()
                     .bg(if dark {
                         rgba(0xffffff12)
                     } else {
                         rgba(0x0e11160c)
                     })
+                    .hover(move |s| s.bg(rgba(0x4f8cff28)).text_color(fg))
                     .text_size(px(10.5))
                     .text_color(muted)
-                    .child(hint)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        emit.send(
+                            Msg::OpenCommandPanel {
+                                new_tab: false,
+                                text: Some(prefill.clone()),
+                            },
+                            window,
+                            cx,
+                        );
+                    })
+                    .child(label)
             });
 
             div()
@@ -919,7 +948,7 @@ impl RenderOnce for HomeDock {
                 .opacity(drawer_p)
                 .mt(px((1.0 - drawer_p) * 8.0))
                 .w_full()
-                .max_w(px(480.0))
+                .max_w(px(520.0))
                 .p(px(12.0))
                 .rounded(px(14.0))
                 .bg(card_bg)
@@ -985,6 +1014,54 @@ impl RenderOnce for HomeDock {
                                     Some(_) => "RAM Already Lean".to_owned(),
                                     None => "Boost RAM".to_owned(),
                                 }),
+                        )
+                        .child(
+                            div()
+                                .id("oriel-tool-clean-link")
+                                .px(px(12.0))
+                                .py(px(7.0))
+                                .rounded(px(9.0))
+                                .bg(rgba(0x9b8cff1f))
+                                .border_1()
+                                .border_color(rgba(0x9b8cff80))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(rgba(0x9b8cff33)))
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(fg)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    let status =
+                                        match cx.read_from_clipboard().and_then(|item| item.text())
+                                        {
+                                            Some(raw)
+                                                if raw.trim().starts_with("http://")
+                                                    || raw.trim().starts_with("https://") =>
+                                            {
+                                                let report =
+                                                    crate::oriel_features::inspect_link(raw.trim());
+                                                let count = report.trackers_removed.len();
+                                                if count > 0 || report.unwrapped_redirect {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(report.clean_url),
+                                                    );
+                                                    format!("Cleaned ({count} stripped)")
+                                                } else {
+                                                    "Link Already Clean".to_owned()
+                                                }
+                                            }
+                                            _ => "Copy a URL first".to_owned(),
+                                        };
+                                    clean_state.update(cx, |s, cx| {
+                                        s.clean_status = Some(status);
+                                        cx.notify();
+                                    });
+                                })
+                                .child(
+                                    clean_status
+                                        .unwrap_or_else(|| "Clean Clipboard URL".to_owned()),
+                                ),
                         )
                         .child(
                             div()
@@ -1089,14 +1166,7 @@ impl RenderOnce for HomeDock {
                             .child(utility_row),
                     )
                     .when_some(intent_card, |this, card| this.child(card))
-                    .when_some(tools_card, |this, card| this.child(card))
-                    .child(
-                        div()
-                            .pt(px(2.0))
-                            .text_size(px(10.5))
-                            .text_color(muted)
-                            .child("TRY @tabs · @history · @commands · Customize for 50 wallpapers, Theme Engine & Fluid 120Hz"),
-                    ),
+                    .when_some(tools_card, |this, card| this.child(card)),
             )
     }
 }

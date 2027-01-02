@@ -290,6 +290,9 @@ impl BrowserWindowView {
                 Outcome::Stay
             }
             PanelMsg::Dictate => {
+                if crate::platform::current(cx) == crate::platform::Platform::Windows {
+                    self.host.take_keyboard_from_page(window.window_handle());
+                }
                 crate::primitives::text_input::focus_input(&self.panel.input, window, cx);
                 self.host.start_dictation();
                 Outcome::Stay
