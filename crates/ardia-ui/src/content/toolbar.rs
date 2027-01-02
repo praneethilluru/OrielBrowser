@@ -1856,7 +1856,7 @@ fn stock_pane_bar(
                             bar.ink.icon
                         })
                         .fills(bar.ink.hover, bar.ink.pressed)
-                        .tooltip("Home".into(), c.p)
+                        .tooltip("Home", c.p)
                         .on_click(c.emit.click(Msg::Store(ardia_state::Action::Navigate {
                             tab: home_tab,
                             input: ardia_state::tabs::NEW_TAB_ADDRESS.to_owned(),
